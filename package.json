@@ -1,0 +1,13 @@
+{
+  "name": "drt-head-office-ops-bot",
+  "version": "1.0.0",
+  "description": "Discord Slash Command & Modal Bot for DRT-HEAD-OFFICE-OPS Requisition Tracker",
+  "main": "bot.js",
+  "scripts": {
+    "start": "node bot.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3",
+    "dotenv": "^16.6.1"
+  }
+}
