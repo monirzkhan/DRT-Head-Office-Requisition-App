@@ -328,11 +328,16 @@ client.on('interactionCreate', async interaction => {
         let invoicePayload = {};
         if (ctx.invoice) {
           const fileRes = await fetch(ctx.invoice.url);
+          if (!fileRes.ok) {
+            throw new Error(`Failed to download invoice from Discord (HTTP ${fileRes.status})`);
+          }
           const arrayBuf = await fileRes.arrayBuffer();
+          const b64 = Buffer.from(arrayBuf).toString('base64');
+          console.log(`Uploading invoice: ${ctx.invoice.name} (${ctx.invoice.contentType}), base64 length=${b64.length}`);
           invoicePayload = {
             invoiceName: ctx.invoice.name,
             invoiceMimeType: ctx.invoice.contentType,
-            invoiceBase64: Buffer.from(arrayBuf).toString('base64')
+            invoiceBase64: b64
           };
         }
 
@@ -345,7 +350,13 @@ client.on('interactionCreate', async interaction => {
         });
 
         if (!res.ok) return interaction.editReply(`❌ Error: ${res.error}`);
-        const invoiceMsg = res.invoiceUrl ? `\n📄 Invoice saved to Drive: ${res.invoiceUrl}` : '';
+
+        let invoiceMsg = '';
+        if (ctx.invoice && !res.invoiceUrl) {
+          invoiceMsg = '\n⚠️ **Invoice was attached, but Apps Script did not return a Drive link.** Make sure you deployed a **New version** of Code.gs.';
+        } else if (res.invoiceUrl) {
+          invoiceMsg = `\n📄 Invoice saved to Drive: ${res.invoiceUrl}`;
+        }
         return interaction.editReply(`🏁 **${res.reqId}** (${res.item}) marked **Completed** with amount **${res.completedAmtFormatted}**!${invoiceMsg}`);
       }
     }
