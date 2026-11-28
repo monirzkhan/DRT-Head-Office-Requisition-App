@@ -4,9 +4,12 @@
   "description": "Discord Slash Command & Modal Bot for DRT-HEAD-OFFICE-OPS Requisition Tracker",
   "main": "bot.js",
   "scripts": {
-    "start": "node bot.js"
+    "start": "node bot.js",
+    "register": "node scripts/register-commands.js",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@vercel/functions": "^3.12.0",
     "discord.js": "^14.16.3",
     "dotenv": "^16.6.1"
   }
