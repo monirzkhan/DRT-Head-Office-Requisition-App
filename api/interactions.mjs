@@ -6,6 +6,9 @@ const {
   buildCeoDecisionModal,
   buildCompleteModal,
   cacheInvoiceToAppsScript,
+  checkCeoPermission,
+  checkReportPermission,
+  fetchDashboardReport,
   processModalSubmission,
   verifyDiscordSignature
 } = requisition;
@@ -49,13 +52,34 @@ async function sendFollowUp(interaction, body) {
 
 async function handleDeferredModal(interaction) {
   try {
+    const customId = interaction.data?.custom_id || '';
+    if (customId.startsWith('modal_ceo:')) {
+      const auth = checkCeoPermission(interaction);
+      if (!auth.allowed) {
+        await sendFollowUp(interaction, { content: auth.reason });
+        return;
+      }
+    }
+
     const fields = getModalFields(interaction.data?.components);
-    const replyPayload = await processModalSubmission(interaction.data?.custom_id || '', fields);
+    const replyPayload = await processModalSubmission(customId, fields);
     await sendFollowUp(interaction, replyPayload);
   } catch (err) {
     console.error('Modal processing error:', err);
     await sendFollowUp(interaction, {
       content: `❌ Unexpected error: ${err?.message || 'Unknown error'}`
+    });
+  }
+}
+
+async function handleDeferredReport(interaction, office) {
+  try {
+    const replyPayload = await fetchDashboardReport(office);
+    await sendFollowUp(interaction, replyPayload);
+  } catch (err) {
+    console.error('Report processing error:', err);
+    await sendFollowUp(interaction, {
+      content: `❌ Failed to load report: ${err?.message || 'Unknown error'}`
     });
   }
 }
@@ -95,7 +119,7 @@ export async function POST(request) {
     return Response.json({ type: 1 });
   }
 
-  // 2. APPLICATION_COMMAND (Slash commands -> respond immediately with Modal)
+  // 2. APPLICATION_COMMAND
   if (interaction.type === 2) {
     const { name, options, resolved } = interaction.data || {};
 
@@ -109,6 +133,14 @@ export async function POST(request) {
     }
 
     if (name === 'ceo-decision') {
+      const auth = checkCeoPermission(interaction);
+      if (!auth.allowed) {
+        return Response.json({
+          type: 4,
+          data: { content: auth.reason, flags: 64 }
+        });
+      }
+
       const modal = buildCeoDecisionModal(
         getStringOption(options, 'decision'),
         getStringOption(options, 'assigned_to')
@@ -144,13 +176,33 @@ export async function POST(request) {
       return Response.json({ type: 9, data: buildCompleteModal(invoiceKey) });
     }
 
+    if (name === 'report') {
+      const auth = checkReportPermission(interaction);
+      if (!auth.allowed) {
+        return Response.json({
+          type: 4,
+          data: { content: auth.reason, flags: 64 }
+        });
+      }
+
+      const office = getStringOption(options, 'office') || 'All';
+      const visibility = getStringOption(options, 'visibility') || 'private';
+      const flags = visibility === 'public' ? 0 : 64;
+
+      waitUntil(handleDeferredReport(interaction, office));
+      return Response.json({
+        type: 5,
+        data: { flags }
+      });
+    }
+
     return Response.json({
       type: 4,
       data: { content: `❌ Unknown command: ${name}`, flags: 64 }
     });
   }
 
-  // 3. MODAL_SUBMIT (Defer immediately within 3s, finish Apps Script call via waitUntil)
+  // 3. MODAL_SUBMIT
   if (interaction.type === 5) {
     waitUntil(handleDeferredModal(interaction));
     return Response.json({
