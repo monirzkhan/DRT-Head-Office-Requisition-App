@@ -5,9 +5,17 @@ const {
   buildRequisitionModal,
   buildCeoDecisionModal,
   buildCompleteModal,
+  cacheInvoiceToAppsScript,
   processModalSubmission,
   verifyDiscordSignature
 } = requisition;
+
+const ALLOWED_INVOICE_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'application/pdf'
+]);
 
 function getStringOption(options, name) {
   return options?.find(opt => opt.name === name)?.value || '';
@@ -89,7 +97,7 @@ export async function POST(request) {
 
   // 2. APPLICATION_COMMAND (Slash commands -> respond immediately with Modal)
   if (interaction.type === 2) {
-    const { name, options } = interaction.data || {};
+    const { name, options, resolved } = interaction.data || {};
 
     if (name === 'requisition') {
       const modal = buildRequisitionModal(
@@ -109,7 +117,31 @@ export async function POST(request) {
     }
 
     if (name === 'complete-requisition') {
-      return Response.json({ type: 9, data: buildCompleteModal() });
+      const attachmentId = getStringOption(options, 'invoice');
+      const attachment = attachmentId ? resolved?.attachments?.[attachmentId] : null;
+      let invoiceKey = '';
+
+      if (attachment) {
+        const contentType = (attachment.content_type || '').split(';')[0].trim().toLowerCase();
+        const extOk = /\.(jpe?g|png|pdf)$/i.test(attachment.filename || '');
+        if (!ALLOWED_INVOICE_TYPES.has(contentType) && !extOk) {
+          return Response.json({
+            type: 4,
+            data: { content: '❌ Invalid invoice file type. Please upload a **JPG**, **PNG**, or **PDF**.', flags: 64 }
+          });
+        }
+        if ((attachment.size || 0) > 10 * 1024 * 1024) {
+          return Response.json({
+            type: 4,
+            data: { content: '❌ Invoice file is too large (max 10 MB).', flags: 64 }
+          });
+        }
+
+        invoiceKey = String(interaction.id);
+        waitUntil(cacheInvoiceToAppsScript(invoiceKey, attachment));
+      }
+
+      return Response.json({ type: 9, data: buildCompleteModal(invoiceKey) });
     }
 
     return Response.json({
@@ -129,4 +161,3 @@ export async function POST(request) {
 
   return Response.json({ error: 'Unsupported interaction type' }, { status: 400 });
 }
-
